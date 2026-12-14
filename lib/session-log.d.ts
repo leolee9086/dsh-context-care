@@ -77,12 +77,16 @@ export interface SessionLog {
     close(): void;
 }
 /** Host-owned access to native immutable logs; no reminder or delivery state lives here. */
-export declare function createSessionLog(ctx: Context): SessionLog;
+interface PrepareHistory {
+    restore(header: SessionHeader, events: SessionEvent[], inherited: number): Session;
+    deriveEventMessage(event: SessionEvent): Message | null;
+}
+export declare function createSessionLog(ctx: Context, prepareHistory?: PrepareHistory): SessionLog;
 declare module '@deepseek-ai/cordis' {
     interface Context {
         contextCareSessionLog: SessionLog;
     }
 }
 /** One service per Host composition, shared by requests, reminders and diagnostics. */
-export declare function ensureSessionLog(ctx: Context): SessionLog;
+export declare function ensureSessionLog(ctx: Context, prepareHistory?: PrepareHistory): SessionLog;
 export {};

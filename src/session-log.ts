@@ -110,7 +110,14 @@ export interface SessionLog {
 }
 
 /** Host-owned access to native immutable logs; no reminder or delivery state lives here. */
-export function createSessionLog(ctx: Context): SessionLog {
+interface PrepareHistory {
+  restore(header: SessionHeader, events: SessionEvent[], inherited: number): Session
+  deriveEventMessage(event: SessionEvent): Message | null
+}
+export function createSessionLog(ctx: Context, prepareHistory?: PrepareHistory): SessionLog {
+  const restore = prepareHistory?.restore ?? ((header, seed, inherited) => ctx.sessions.prepare(header.id, {
+    seed, meta: header, inheritedEventCount: inherited as Session['inheritedEventCount'], eventState: 'shared-frozen',
+  }))
   const cache = createSessionCache(), messageKey = {}
   const emptyIndex = (): Index => ({ ranges: [], events: new Map(), byType: new Map(), latest: new Map() })
   const sessionKey: CacheKey<Session, OwnedSession> = { name: 'session-log',
@@ -282,8 +289,7 @@ export function createSessionLog(ctx: Context): SessionLog {
     using log = live(session)
     const seed = [...log.range(0, beforeSeq)]
     const id = `context-care-history-${randomUUID()}` as SessionId
-    const prepared = ctx.sessions.prepare(id, { seed, meta: { ...session.header, id },
-      inheritedEventCount: Math.min(session.inheritedEventCount, beforeSeq) as Session['inheritedEventCount'], eventState: 'shared-frozen' })
+    const prepared = restore({ ...session.header, id }, seed, Math.min(session.inheritedEventCount, beforeSeq))
     const index = owned(prepared).index
     index.ranges = [{ from: 0, end: beforeSeq }]
     for (const event of seed) {
@@ -340,8 +346,7 @@ export function createSessionLog(ctx: Context): SessionLog {
       const events = observation.events
       return view(observation.header, observation.inheritedEventCount, observation.cursor + 1,
         seq => events[seq], async () => events, cache.use(events, coldKey), events,
-        () => ctx.sessions.prepare(id, { seed: [...events], meta: observation.header,
-          inheritedEventCount: observation.inheritedEventCount, eventState: 'shared-frozen' }), () => release(id, owner))
+        () => restore(observation.header, [...events], observation.inheritedEventCount), () => release(id, owner))
     } catch (error) { release(id, owner); throw error }
     finally { if (abort) signal?.removeEventListener('abort', abort) }
   }
@@ -473,8 +478,8 @@ export function createSessionLog(ctx: Context): SessionLog {
           const seq = state.nodes[index]
           let message = state.messages.get(seq)
           if (!message) {
-            state.native ??= ctx.sessions.prepare()
-            message = state.native.deriveEventMessage(state.events[seq]) ?? undefined
+            const interpreter = prepareHistory ?? (state.native ??= ctx.sessions.prepare())
+            message = interpreter.deriveEventMessage(state.events[seq]) ?? undefined
             if (message) state.messages.set(seq, message)
           }
           if (message) messages.unshift(message)
@@ -618,11 +623,11 @@ export function createSessionLog(ctx: Context): SessionLog {
 declare module '@deepseek-ai/cordis' { interface Context { contextCareSessionLog: SessionLog } }
 
 /** One service per Host composition, shared by requests, reminders and diagnostics. */
-export function ensureSessionLog(ctx: Context): SessionLog {
+export function ensureSessionLog(ctx: Context, prepareHistory?: PrepareHistory): SessionLog {
   // The synchronous service is usable during its owner's async initialization.
   const current = ctx.get('contextCareSessionLog', false)
   if (current) return current
-  const log = createSessionLog(ctx)
+  const log = createSessionLog(ctx, prepareHistory)
   ctx.provide('contextCareSessionLog', log)
   ctx.effect(() => () => log.close())
   return log

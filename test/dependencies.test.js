@@ -25,7 +25,11 @@ test('runtime stays independent from DSH implementation and local checkouts', as
       const runtime = ts.transpileModule(source, { fileName: entry, compilerOptions: {
         target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, removeComments: true,
       } }).outputText
-      assert.doesNotMatch(runtime, /@deepseek-ai\/dsh(?:-|[/'"])/, entry)
+      // 0.3 的同步历史重放需要宿主已有的内存数据类；只允许从
+      // SessionStore 所属的 Cordis 加载树解析这两个公开入口，不允许本地 import。
+      const checked = directory === 'src' && entry === 'history-factory.js'
+        ? runtime.replace(/tree\.import\(['"]@deepseek-ai\/dsh-session(?:-data)?['"]\)/g, '') : runtime
+      assert.doesNotMatch(checked, /@deepseek-ai\/dsh(?:-|[/'"])/, entry)
     }
   }
   const lock = await readFile(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8')

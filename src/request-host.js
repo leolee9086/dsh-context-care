@@ -27,6 +27,7 @@ import { ensureReminderService } from './reminder-runtime/index.js'
 import { createSummaryProposalHistory } from '../lib/summary-proposal-history.js'
 import { createCareChanges } from '../lib/care-changes.js'
 import { ensureSessionLog } from '../lib/session-log.js'
+import { historyFactory } from './history-factory.js'
 import { producerOf, producedUnder, isCheckpointSource } from './producer-source.js'
 
 export const name = 'context-care-requests'
@@ -96,7 +97,7 @@ export async function openRequestHost(ctx, config = {}) {
       changes.changed(id, ['prompts'])
     } else if (event.type === 'compaction/summary') changes.changed(id, ['actions', 'prompts'])
   })
-  const history = ensureSessionLog(ctx)
+  const history = ensureSessionLog(ctx, await historyFactory(ctx))
   const journal = await openRequestJournal({ sessions: ctx.sessions, logs: history, changed: (id, record) => {
     if (record.kind === 'request') changes.changed(id, record.data.budget === undefined ? ['prompts'] : ['actions', 'prompts'])
     else if (record.data.action === 'request-rewrite') changes.changed(id, ['rewrites'])
